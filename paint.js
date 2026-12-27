@@ -4,7 +4,7 @@ const clamp=(n,max)=>Math.max(0,Math.min(n,max))
 
 export async function paint(ui){
   const {canvas:c=new Canvas(),save,publish,read}=ui.services
-  const pointer=ui.openPointer?.()
+  const pointer=read||ui.capabilities?.pointer===false?null:ui.openPointer?.()
   let mode='', title='', note='', saved=c.cells, revision=0, last=''
   try{
     for(;;){
@@ -45,7 +45,7 @@ export async function paint(ui){
             s.put(j,3+y-top,v[2],{fg:parseInt(v[0],16),bg:+v[1]})
           }
         const hint=c.tool==='text'?'Type text  Esc ends text':
-          c.anchor?'Choose endpoint  Esc cancels':'Arrows move   Space / click draws   Shift+click color sets background'
+          c.anchor?'Choose endpoint  Esc cancels':!pointer?'Arrows move   Space draws   [ ] glyph   , . ink   / background':'Arrows move   Space / click draws   Shift+click color sets background'
         s.put(0,rows-2,(note||hint).slice(0,79),{fg:11})
         const status=mode==='quit'?'Discard unsaved work? Y / Esc':
           mode==='publish'?'Title > '+title+'   Enter submits / Esc cancels':
