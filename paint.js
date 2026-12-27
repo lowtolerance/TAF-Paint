@@ -270,11 +270,28 @@ export class Editor {
   }
 }
 
+// A project link opens a fresh copy. Only the host can resolve the id,
+// and its ordinary Save callback may refer to a different file.
+export async function linkedProject(services){
+  const path=services.destination
+  if(path===undefined||path==='/paint')return services
+  const id=typeof path==='string'&&/^\/paint\/project\/([a-z0-9][a-z0-9_-]{0,63})$/.exec(path)?.[1]
+  if(id&&typeof services.readProject==='function'){
+    try{
+      const snapshot=await services.readProject(id)
+      const canvas=new Canvas().load(snapshot)
+      return {...services,canvas,dirty:false,save:services.downloadOnly?services.save:undefined}
+    }catch{/* A private or stale project has the same result as a missing one. */}
+  }
+  throw Error('Paint project unavailable')
+}
+
 export async function paint(ui){
+  const services=ui.services.destination===undefined?ui.services:await linkedProject(ui.services)
   const {read}=ui.services, caps=ui.capabilities, screen=ui.screen
   const drag=caps?.drag===true
   const pointer=read||caps?.pointer===false?null:ui.openPointer?.({drag})
-  const editor=new Editor(ui.services,pointer?(drag?'drag':'click'):'keyboard')
+  const editor=new Editor(services,pointer?(drag?'drag':'click'):'keyboard')
   let revision=0,last,view,painted=0,moving=false
   try{
     for(;;){

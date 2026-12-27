@@ -261,3 +261,39 @@ test('text at column 80, mirror-safe backspace and a menu selection from text',a
   assert.equal(canvas.layers,before)
   await exit('qy')
 })
+
+test('a linked project opens a private copy in both keyboard and web sessions',async t=>{
+  for(const profile of ['ansi','web']){
+    const source=new Canvas()
+    source.cells=source.cells.with(0,'f0Z')
+    const snapshot=source.project()
+    let requested,overwrote=false
+    const {frame,canvas,send,exit}=open(t,{profile,services:{
+      destination:'/paint/project/42',
+      readProject:id=>{requested=id;return snapshot},
+      save:()=>{overwrote=true}
+    }})
+    await settle()
+    assert.equal(requested,'42')
+    const first=frame()
+    if(profile==='web')assert.equal(first.ch[3*W],'Z')
+    else assert.ok(first.toString().includes('Z'))
+    await send('s')
+    await exit('qy')
+    assert.equal(snapshot.layers[0].cells[0],'f0Z')
+    assert.equal(overwrote,false)
+    assert.equal(canvas.cells[0],blank)
+  }
+})
+
+test('unknown paths, stale grants and invalid project data fail before input',async()=>{
+  const {linkedProject}=await import('./paint.js')
+  for(const destination of ['/paint/project/../local','/paint/project/%2e','/paint/project/a?x','/paint/project/a/b',['/paint/project/1']]){
+    let touched=false
+    await assert.rejects(linkedProject({destination,readProject:()=>{touched=true}}),/project unavailable/)
+    assert.equal(touched,false)
+  }
+  for(const readProject of [undefined,()=>({version:99}),()=>{throw Error('private detail')}]){
+    await assert.rejects(linkedProject({destination:'/paint/project/poster',readProject}),/^Error: Paint project unavailable$/)
+  }
+})

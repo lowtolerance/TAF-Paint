@@ -120,3 +120,15 @@ Gallery posts contain only flattened ANSI. Posting a layered draft leaves the di
 Run `npm test`. The tests exercise memory and byte transports, the CLI, simulated gallery services, file recovery, drawing and compositing. The MIT-licensed subset in `vendor` is pinned by `vendor/TAF-REVISION`. Its package map resolves TAF's own imports. The optional web build runs the same Paint application with TAF's Web host.
 
 Embed `paint(ui)` through `runApp`. Hosts may provide `canvas`, `name`, `dirty`, `save(flatCells, project)`, `publish(flatCells, title)`, a keyboard `read` adapter and a semantic `describe` callback. The first save argument keeps the original flat format. Store the second argument to preserve layers. The caller owns the session and all permissions.
+
+### Linked projects
+
+A trusted host can launch Paint with `services.destination` set to
+`/paint/project/<id>` and a caller-scoped `readProject(id)` service.
+Recheck authorization and return the saved layer snapshot or flat cells
+when called. Only identifiers made of lowercase letters, digits, hyphens or
+underscores are accepted, starting with a letter or digit and up to 64
+characters long. A link never selects a filesystem path. It opens a copy
+with no shared undo history and cannot overwrite a different open project.
+Explicit downloads and gallery publication remain available when granted.
+Use `/paint` or omit the destination for a normal launch.
