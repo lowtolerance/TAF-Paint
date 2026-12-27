@@ -1,48 +1,151 @@
 import {encodeCP437} from './vendor/src/term/cp437.js'
+import {W,H,validate} from './cells.js'
+import {Layers} from './layers.js'
 
-export const W=80, H=25, glyphs='█▓▒░▀▄▌▐■─│┌┐└┘╔═╗║╚╝╬+*#.'
-const blank='70 '
-export function validate(cells) {
-  if (!Array.isArray(cells) || cells.length!==W*H) throw Error('Invalid size')
-  for (const c of cells) {
-    if(typeof c!=='string'||c.length!==3||!/[0-9a-f]/.test(c[0])||!/[0-7]/.test(c[1])||
-        !(/[ -~]/.test(c[2])||glyphs.includes(c[2]))) throw Error('Invalid cell')
-  }
-  return cells
+export {W,H,blank,glyphs,validate} from './cells.js'
+export const shapeTools=Object.freeze(['line','rect','solid','ellipse','copy'])
+
+function inside(x,y){
+  return Number.isInteger(x)&&x>=0&&x<W&&Number.isInteger(y)&&y>=0&&y<H
 }
-export class Canvas {
-  cells=Array(W*H).fill(blank)
-  undo=[]; redo=[]
+
+// Interpolate in cell coordinates so a coalesced drag doesn't leave gaps.
+function line(a,b,x,y,put){
+  const n=Math.max(1,Math.abs(x-a),Math.abs(y-b))
+  for(let i=0;i<=n;i++)
+    put(Math.round(a+(x-a)*i/n),Math.round(b+(y-b)*i/n))
+}
+
+function bounds([a,b],x,y){
+  return {left:Math.min(a,x),top:Math.min(b,y),right:Math.max(a,x),bottom:Math.max(b,y)}
+}
+
+function shape(next,tool,anchor,x,y,ink){
+  const put=(u,v)=>{next[v*W+u]=ink}
+  if(tool==='line'||anchor[0]===x||anchor[1]===y)return line(...anchor,x,y,put)
+  const {left,top,right,bottom}=bounds(anchor,x,y)
+  if(tool==='ellipse'){
+    // Sample both axes. Mirroring the rounded inset keeps even boxes
+    // symmetric and covers steep sides as well as shallow arcs.
+    const dx=right-left,dy=bottom-top
+    const inset=(i,d,h)=>Math.round(h/2*(1-Math.sqrt(1-((2*i-d)/d)**2)))
+    for(let u=left;u<=right;u++){
+      const offset=inset(u-left,dx,dy)
+      put(u,top+offset);put(u,bottom-offset)
+    }
+    for(let v=top;v<=bottom;v++){
+      const offset=inset(v-top,dy,dx)
+      put(left+offset,v);put(right-offset,v)
+    }
+  }else{
+    for(let v=top;v<=bottom;v++){
+      if(tool==='solid'||v===top||v===bottom)next.fill(ink,v*W+left,v*W+right+1)
+      else{put(left,v);put(right,v)}
+    }
+  }
+}
+
+export class Canvas extends Layers {
   x=0; y=0; fg=14; bg=0; char='█'; tool='brush'; anchor=null
+  mirror=false; clipboard=null
+  #stroke=null
   get ink(){return this.fg.toString(16)+this.bg+this.char}
   get pos(){return this.y*W+this.x}
+  get stroking(){return this.#stroke!==null}
+
   history(back){
-    const src=back?this.undo:this.redo
-    if(src.length){
-      (back?this.redo:this.undo).push(this.cells)
-      this.cells=src.pop()
-    }
+    this.endStroke()
     this.anchor=null
+    return super.history(back)
   }
+
+  beginStroke(){
+    this.endStroke()
+    const {tool,x,y,mirror}=this
+    if(!this.canDraw||!inside(x,y)||(tool!=='brush'&&tool!=='erase'))return
+    this.#stroke={before:this.snapshot(),x,y,mirror,ink:tool==='erase'?null:this.ink}
+    this.extendStroke()
+  }
+  extendStroke(){
+    const stroke=this.#stroke
+    const {x,y}=this
+    if(!stroke||!this.canDraw||!inside(x,y))return
+    // Never mutate a snapshot already held by a save, undo or publish.
+    let next=this.cells
+    const set=i=>{
+      if(next[i]===stroke.ink)return
+      if(next===this.cells)next=this.cells.slice()
+      next[i]=stroke.ink
+    }
+    line(stroke.x,stroke.y,x,y,(u,v)=>{
+      set(v*W+u)
+      if(stroke.mirror)set(v*W+W-1-u)
+    })
+    if(next!==this.cells)this.cells=next
+    stroke.x=x;stroke.y=y
+  }
+  endStroke(){
+    if(this.#stroke)this.remember(this.#stroke.before)
+    this.#stroke=null
+  }
+  cancelStroke(){
+    if(this.#stroke)this.restore(this.#stroke.before)
+    this.#stroke=null
+  }
+
+  // The second stamp uses this same raster. A moving endpoint never dirties
+  // a document or changes what a save or a gallery submission sees.
+  preview(){
+    const {x,y,tool,ink,cells,anchor,clipboard}=this
+    if(!this.canDraw||!inside(x,y))return cells
+    if(tool==='paste'&&clipboard){
+      const next=cells.slice()
+      const {width,height,cells:source}=clipboard
+      for(let v=0;v<height&&v+y<H;v++)
+        for(let u=0;u<width&&u+x<W;u++){
+          const pixel=source[v*width+u]
+          if(pixel!==null)next[(y+v)*W+x+u]=pixel
+        }
+      return next
+    }
+    if(!anchor||tool==='copy'||!shapeTools.includes(tool))return cells
+    const next=cells.slice()
+    shape(next,tool,anchor,x,y,ink)
+    return next
+  }
+
   stamp(){
+    this.endStroke()
     const {x,y,pos,tool,ink,cells,anchor}=this
+    if(!inside(x,y)||(!this.canDraw&&tool!=='pick'&&tool!=='copy'))return
+    if(tool==='brush'||tool==='erase'){
+      this.beginStroke()
+      this.endStroke()
+      return
+    }
     if(tool==='pick'){
-      const c=cells[pos]
+      const c=this.flatten()[pos]
       this.fg=parseInt(c[0],16); this.bg=+c[1]; this.char=c[2]; this.tool='brush'
       return
     }
-    const next=cells.slice()
-    if(tool==='line'||tool==='rect'){
-      if(!anchor){this.anchor=[x,y];return}
-      const [a,b]=anchor
+    if(shapeTools.includes(tool)&&!anchor){this.anchor=[x,y];return}
+    if(tool==='copy'){
+      const {left,top,right,bottom}=bounds(anchor,x,y)
+      const source=[]
+      for(let v=top;v<=bottom;v++)source.push(...cells.slice(v*W+left,v*W+right+1))
+      this.clipboard={width:right-left+1,height:bottom-top+1,cells:source}
+      this.tool='paste'
+      this.x=left;this.y=top
       this.anchor=null
-      const n=Math.max(1,Math.abs(x-a),Math.abs(y-b))
-      for(let i=0;i<=n;i++){
-        const u=Math.round(a+(x-a)*i/n),v=Math.round(b+(y-b)*i/n)
-        if(tool==='line') next[v*W+u]=ink
-        else next[b*W+u]=next[y*W+u]=next[v*W+a]=next[v*W+x]=ink
-      }
-    }else if(tool==='fill'){
+      return
+    }
+    if(tool==='paste'||shapeTools.includes(tool)){
+      this.commit(this.preview())
+      this.anchor=null
+      return
+    }
+    const next=cells.slice()
+    if(tool==='fill'){
       const old=cells[pos], stack=[pos]
       if(old===ink)return
       while(stack.length){
@@ -53,12 +156,8 @@ export class Canvas {
         if(p%W<W-1)stack.push(p+1)
         stack.push(p-W,p+W)
       }
-    }else next[pos]=tool==='erase'?blank:ink
-    if(next.every((v,i)=>v===cells[i]))return
-    this.undo.push(cells)
-    if(this.undo.length>100)this.undo.shift()
-    this.redo=[]
-    this.cells=next
+    }else next[pos]=ink
+    this.commit(next)
   }
 }
 
@@ -78,15 +177,19 @@ export function ansi(cells,title,author=''){
     body+='\x1b[0m'
   }
   const data=Buffer.from(encodeCP437(body))
-  const meta=Buffer.alloc(128)
+  const meta=new Uint8Array(128)
+  const view=new DataView(meta.buffer)
   meta.fill(32,0,90)
-  meta.write('SAUCE00')
-  const clean=s=>String(s).replace(/[^ -~]/g,'?')
-  meta.write(clean(title),7,35)
-  meta.write(clean(author),42,20)
-  meta.write(new Date().toISOString().slice(0,10).replaceAll('-',''),82)
-  meta.writeUInt32LE(data.length,90)
+  const field=(offset,width,value)=>{
+    const text=String(value).slice(0,width).replace(/[^ -~]/g,'?')
+    for(let i=0;i<text.length;i++)meta[offset+i]=text.charCodeAt(i)
+  }
+  field(0,7,'SAUCE00')
+  field(7,35,title)
+  field(42,20,author)
+  field(82,8,new Date().toISOString().slice(0,10).replaceAll('-',''))
+  view.setUint32(90,data.length,true)
   meta[94]=meta[95]=1
-  meta.writeUInt16LE(W,96); meta.writeUInt16LE(H,98)
+  view.setUint16(96,W,true); view.setUint16(98,H,true)
   return Buffer.concat([data,Buffer.from([26]),meta])
 }

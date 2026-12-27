@@ -103,3 +103,18 @@ test('80-column immediate wrap preserves the last row',()=>{
   assert.equal(raster.length,2000)
   assert.equal(raster.charCodeAt(1999),219)
 })
+
+test('negotiated SGR brush fills gaps and undoes the entire drag once',async()=>{
+  const c=await drive(['\x1b[<0;5;6M','\x1b[<32;9;6M','\x1b[<0;10;6m','q','y'])
+  assert.deepEqual(c.cells.slice(164,170),Array(6).fill(c.ink))
+  assert.equal(c.undo.length,1)
+  c.history(true)
+  assert.ok(c.cells.every(v=>v==='70 '))
+  c.history(false)
+  assert.deepEqual(c.cells.slice(164,170),Array(6).fill(c.ink))
+})
+test('leaving the canvas cancels motion and keyboard edits remain independent',async()=>{
+  const c=await drive(['\x1b[<0;5;6M','\x1b[<32;9;1M','\x1b[<32;9;6M','\x1b[C',' ','q','y'])
+  assert.equal(c.cells.filter(v=>v===c.ink).length,2)
+  assert.equal(c.undo.length,2)
+})
