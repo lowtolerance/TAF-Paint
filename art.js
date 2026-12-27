@@ -24,6 +24,18 @@ export class Canvas {
     }
     this.anchor=null
   }
+  // Consecutive reports can be several cells apart. Keep the snapshot
+  // from the press until the entire stroke has ended.
+  strokeTo(x,y,original){
+    const {x:a,y:b,cells}=this
+    const next=cells.slice(),ink=this.tool==='erase'?blank:this.ink
+    const n=Math.max(1,Math.abs(x-a),Math.abs(y-b))
+    for(let i=0;i<=n;i++){
+      next[Math.round(b+(y-b)*i/n)*W+Math.round(a+(x-a)*i/n)]=ink
+    }
+    this.x=x;this.y=y
+    this.commit(next,original)
+  }
   stamp(){
     const {x,y,pos,tool,ink,cells,anchor}=this
     if(tool==='pick'){
@@ -54,8 +66,11 @@ export class Canvas {
         stack.push(p-W,p+W)
       }
     }else next[pos]=tool==='erase'?blank:ink
-    if(next.every((v,i)=>v===cells[i]))return
-    this.undo.push(cells)
+    this.commit(next,cells)
+  }
+  commit(next,original){
+    if(next.every((v,i)=>v===this.cells[i]))return
+    if(this.cells===original)this.undo.push(original)
     if(this.undo.length>100)this.undo.shift()
     this.redo=[]
     this.cells=next
