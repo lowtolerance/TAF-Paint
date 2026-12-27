@@ -68,3 +68,14 @@ Nightline services. vendor contains the MIT-licensed runtime subset from
 lowtolerance/TAF at 3cbf466cb34d9e9bc79f9027041fffd4583a2c37 with two
 package self-imports in measure.js resolved locally. The editor exports paint(ui)
 for runApp. Hosts can provide canvas, save(cells), publish(cells,title) and read.
+
+
+## TAF 1.6 client support
+
+Use `npm start -- --detect` at an interactive terminal to negotiate capabilities once.
+Startup stays passive by default. Choose `--ansi` instead for keyboard-only CP437
+or add `--keyboard-only` to disable pointer input. Add `--client-report` for a
+redacted JSON report on stderr after exit. Use a literal `--` before filenames
+matching options. Audio, file access and network permissions remain independent.
+The vendored runtime source is pinned in `vendor/TAF-REVISION`. Embedded hosts
+own their connection and should supply the scoped TAF app view directly.
