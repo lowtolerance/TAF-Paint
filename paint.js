@@ -4,7 +4,9 @@ const clamp=(n,max)=>Math.max(0,Math.min(n,max))
 
 export async function paint(ui){
   const {canvas:c=new Canvas(),save,publish,read}=ui.services
-  const pointer=read||ui.capabilities?.pointer===false?null:ui.openPointer?.()
+  let stroke
+  const drag=ui.capabilities?.drag===true
+  const pointer=read||ui.capabilities?.pointer===false?null:ui.openPointer?.({drag})
   let mode='', title='', note='', saved=c.cells, revision=0, last=''
   try{
     for(;;){
@@ -12,7 +14,7 @@ export async function paint(ui){
       const top=clamp(c.y-(rows-6),H-(rows-5))
       const small=cols<80||rows<12
       const layout=[cols,rows,top,mode].join('/')
-      if(layout!==last){last=layout;revision++}
+      if(layout!==last){last=layout;revision++;stroke=null}
       s.clear(); s.hideCursor()
       const hits=[]
       function button(x,y,label,key,active=false){
@@ -64,8 +66,18 @@ export async function paint(ui){
       if(!event)continue
       let k=event.key
       if(event.kind==='pointer'){
-        if(mode||small||event.action!=='press'||event.button!==0)continue
         const {col:x,row:y}=event
+        const inside=!mode&&!small&&ui.cols===cols&&ui.rows===rows&&
+          y>=3&&y<rows-2&&x>=0&&x<W&&y-3+top<H
+        if(stroke&&event.button===0&&inside&&
+            (event.action==='move'||event.action==='release')){
+          c.strokeTo(x,y-3+top,stroke)
+          if(event.action==='release')stroke=null
+          continue
+        }
+        stroke=null
+        if(mode||small||event.action!=='press'||event.button!==0||
+            ui.cols!==cols||ui.rows!==rows)continue
         note=''
         if(y===1&&x<32){
           if(event.shift)c.bg=(x>>1)%8
@@ -73,7 +85,8 @@ export async function paint(ui){
           continue
         }
         if(y===2&&x<glyphs.length*2){c.char=glyphs[x>>1];continue}
-        if(y>=3&&y<rows-2&&x<W&&y-3+top<H){
+        if(inside){
+          if(drag&&(c.tool==='brush'||c.tool==='erase'))stroke=c.cells
           c.x=x;c.y=y-3+top
           if(c.tool!=='text')c.stamp()
           continue
@@ -83,6 +96,7 @@ export async function paint(ui){
         if(c.tool==='text')c.tool='brush'
         k={name:'char',ch:hit.key}
       }
+      stroke=null
       if(!k)continue
       const ch=k.name==='char'?k.ch:'', key=ch.toLowerCase()
       if(small){
