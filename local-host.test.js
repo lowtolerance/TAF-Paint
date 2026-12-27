@@ -8,15 +8,62 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PassThrough,Writable} from 'node:stream'
 import {launch,options} from './local-host.js'
+import {paint} from './paint.js'
+import {MemoryTransport} from './vendor/src/transport/memory.js'
+import {TerminalSession} from './vendor/src/session/index.js'
+import {makeCaps} from './vendor/src/term/caps.js'
+import {runApp} from './vendor/src/runtime/index.js'
+
+// Keep the simulated terminal independent of an enclosing screen/tmux.
+function xterm(t){
+  for(const key of ['TERM','TERM_PROGRAM','TMUX','STY']){
+    const value=process.env[key]
+    t.after(()=>{if(value===undefined)delete process.env[key];else process.env[key]=value})
+    delete process.env[key]
+  }
+  process.env.TERM='xterm-256color'
+}
 
 test('W10.9 local launcher preserves positional arguments and explicit modes',()=>{
   assert.deepEqual(options(['one','--detect','two','--','--ansi']).args,['one','two','--ansi'])
   assert.throws(()=>options(['--detect','--ansi']))
 })
+test('import takes exactly one path and respects literal project names',()=>{
+  const settings=options(['--import','My Art.ans','--ansi','--','--import'])
+  assert.equal(settings.importPath,'My Art.ans')
+  assert.equal(settings.ansi,true)
+  assert.deepEqual(settings.args,['--import'])
+  assert.equal(options(['--','--import']).importPath,undefined)
+  for(const args of [[],[''],['--'],['--ansi'],['one','--import','two']])
+    assert.throws(()=>options(['--import',...args]),/import/)
+})
+
+test('plain mode describes layers over the single keyboard reader and keeps field input private',async t=>{
+  assert.throws(()=>options(['--detect','--plain']))
+  const input=Object.assign(new PassThrough(),{isTTY:true,setRawMode(on){this.isRaw=on}})
+  t.after(()=>input.destroy())
+  let bytes='',report,title
+  const output=Object.assign(new Writable({write(chunk,enc,done){
+    bytes+=chunk.toString()
+    done()
+  }}),{isTTY:true,columns:80,rows:25})
+  const services={name:'internal-project',publish(cells,name){title=name;return 'Submitted'}}
+  await launch(async ui=>{
+    assert.equal(input.listenerCount('data'),1)
+    input.write('anb-\rpprivate-title\rqy')
+    await paint(ui)
+  },services,options(['--plain','--client-report']),{input,output,log:s=>{report=JSON.parse(s)}})
+  assert.equal(title,'private-title')
+  assert.match(bytes,/Layer 2 of 2.*screen 90%/)
+  assert.doesNotMatch(bytes,/\x1b|private-title|internal-project|No text description/)
+  assert.equal(report.effective.plain,true)
+  assert.equal(report.effective.pointer,false)
+  assert.equal(report.negotiation.queryBytes,0)
+  assert.equal(input.listenerCount('data'),0)
+  assert.equal(input.isRaw,false)
+})
 for(const mode of ['ansi','passive','detect'])test('W10.9 local '+mode+' single reader and cleanup',async t=>{
-  const term=process.env.TERM
-  t.after(()=>{if(term===undefined)delete process.env.TERM;else process.env.TERM=term})
-  process.env.TERM='xterm-256color'
+  xterm(t)
   const input=Object.assign(new PassThrough(),{isTTY:true,setRawMode(on){this.isRaw=on}})
   let bytes='',queries=0,report
   const da='\x1b[?62;4c'
@@ -57,9 +104,7 @@ for(const mode of ['ansi','passive','detect'])test('W10.9 local '+mode+' single 
 })
 
 test('W10.9 pointer mode is released before publishing the last active report',async t=>{
-  const term=process.env.TERM
-  t.after(()=>{if(term===undefined)delete process.env.TERM;else process.env.TERM=term})
-  process.env.TERM='xterm-256color'
+  xterm(t)
   const input=Object.assign(new PassThrough(),{isTTY:true,setRawMode(on){this.isRaw=on}})
   let bytes='',report
   const output=Object.assign(new Writable({write(chunk,enc,done){
@@ -87,6 +132,66 @@ test('W10.9 pointer mode is released before publishing the last active report',a
   assert.equal(report.effective.pointerMode,'sgr')
   assert.equal(input.listenerCount('data'),0)
   input.destroy()
+})
+
+test('detected pixel drags use cell coordinates and reset tracking on interrupt',async t=>{
+  xterm(t)
+  const input=Object.assign(new PassThrough(),{isTTY:true,setRawMode(on){this.isRaw=on}})
+  t.after(()=>input.destroy())
+  let bytes='',report
+  const output=Object.assign(new Writable({write(chunk,enc,done){
+    const packet=chunk.toString('latin1')
+    bytes+=packet
+    if(packet.includes('\x1b[c')){
+      const modes=packet.includes('\x1b[16t')?'\x1b[6;16;8t\x1b[?1006;2$y\x1b[?1016;2$y':''
+      queueMicrotask(()=>input.write(modes+'\x1b[?62;4c'))
+    }
+    done()
+  }}),{isTTY:true,columns:80,rows:25})
+  await launch(async ui=>{
+    assert.equal(ui.capabilities.drag,true)
+    const pointer=ui.openPointer({drag:true})
+    try{
+      pointer.flush(1)
+      input.write('\x1b[<0;9;33M\x1b[<32;17;49M\x1b[<0;25;65m')
+      for(const expected of [['press',1,2],['move',2,3],['release',3,4]]){
+        const {action,col,row}=await pointer.read(1000)
+        assert.deepEqual([action,col,row],expected)
+      }
+      const pending=pointer.read(1000)
+      input.write('\x03')
+      await pending
+      assert.fail('Interrupt should close the reader')
+    }finally{pointer.close()}
+  },{},options(['--detect','--client-report']),{input,output,log:s=>{report=JSON.parse(s)}})
+  assert.equal(report.effective.pointerMode,'pixel')
+  assert.equal(report.state,'closed')
+  assert.equal(input.listenerCount('data'),0)
+  assert.equal(input.isRaw,false)
+  for(const mode of [1002,1006,1016]){
+    assert.ok(bytes.includes('\x1b[?'+mode+'h'))
+    assert.ok(bytes.lastIndexOf('\x1b[?'+mode+'l')>bytes.lastIndexOf('\x1b[?'+mode+'h'))
+  }
+})
+
+test('legacy mouse retains clicks without enabling drag reporting',async t=>{
+  const wire=new MemoryTransport({caps:makeCaps('ansi',{mouse:'legacy'})})
+  const session=new TerminalSession(wire)
+  t.after(()=>session.close())
+  await runApp(session,async ui=>{
+    assert.equal(ui.capabilities.pointer,true)
+    assert.equal(ui.capabilities.drag,false)
+    const pointer=ui.openPointer({drag:true})
+    try{
+      pointer.flush(1)
+      wire.send(Buffer.from([27,91,77,32,36,37]))
+      const {action,col,row}=await pointer.read(1000)
+      assert.deepEqual([action,col,row],['press',3,4])
+    }finally{pointer.close()}
+  })
+  const bytes=Buffer.concat(wire.take()).toString('latin1')
+  assert.match(bytes,/\x1b\[\?1000h/)
+  assert.doesNotMatch(bytes,/\x1b\[\?100[26]h/)
 })
 
 test('classic link budget, reduced motion and split APC replies share one reader',async()=>{

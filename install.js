@@ -1,10 +1,10 @@
-import {readFileSync,writeFileSync,existsSync,mkdirSync,copyFileSync} from 'node:fs'
-import {resolve,join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {readFileSync,writeFileSync,existsSync,mkdirSync,rmSync,renameSync,statSync} from 'node:fs'
+import {resolve,join,dirname} from 'node:path'
 if(!process.argv[2])throw Error('Pass the path to a Nightline development checkout')
 const apps=resolve(process.argv[2],'bbs/src/apps')
 const file=join(apps,'gallery.js'),target=join(apps,'taf-paint')
-let source=readFileSync(file,'utf8')
+const original=readFileSync(file,'utf8')
+let source=original
 if(existsSync(target)||source.includes('openPaint'))throw Error('Already installed or directory occupied')
 function edit(before,after){
   if(!source.includes(before))throw Error('Unsupported gallery version')
@@ -18,7 +18,26 @@ edit("if (lower === 'r' && total)",`if (lower === 'p') {
       continue;
     }
     if (lower === 'r' && total)`)
-mkdirSync(join(target,'vendor/src/term'),{recursive:true})
-for(const p of ['paint.js','nightline.js','art.js','vendor/LICENSE','vendor/src/term/cp437.js'])
-  copyFileSync(fileURLToPath(new URL(p,import.meta.url)),join(target,p))
-writeFileSync(file,source)
+// Nightline supplies the session and input reader. Include only the editor
+// and its cell composition dependencies. The package map resolves measure.js.
+const files=[
+  'paint.js','view.js','art.js','cells.js','layers.js','nightline.js',
+  'vendor/LICENSE','vendor/package.json','vendor/TAF-REVISION',
+  ...['blend','theme'].map(name=>'vendor/src/ui/'+name+'.js'),
+  ...['caps','registry','palette','cp437','screen','cell','width','measure']
+    .map(name=>'vendor/src/term/'+name+'.js'),
+].map(path=>[join(target,path),readFileSync(new URL(path,import.meta.url))])
+mkdirSync(target)
+try{
+  for(const [destination,bytes] of files){
+    mkdirSync(dirname(destination),{recursive:true})
+    writeFileSync(destination,bytes,{flag:'wx'})
+  }
+  const patch=join(target,'.gallery.tmp')
+  writeFileSync(patch,source,{flag:'wx',mode:statSync(file).mode})
+  if(readFileSync(file,'utf8')!==original)throw Error('Gallery changed during installation')
+  renameSync(patch,file)
+}catch(error){
+  rmSync(target,{recursive:true,force:true})
+  throw error
+}

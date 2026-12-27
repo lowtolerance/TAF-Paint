@@ -1,34 +1,86 @@
 # TAF-Paint
 
-Draw 80 × 25 CP437 artwork with a keyboard or a click-capable terminal.
-Node 24 or 26 runs the included TAF 1.3 runtime directly. No npm install is needed.
+Edit layered, 80 × 25 CP437 art in a terminal, in an offline browser page or inside Nightline. The terminal app includes the runtime from the [TAF 1.6 integration candidate](https://github.com/lowtolerance/TAF/pull/76). Use Node 24 or 26. No npm install is needed to draw or run the unit tests.
 
 ```sh
-git clone https://github.com/lowtolerance/TAF-Paint.git
-cd TAF-Paint
-npm start -- skyline
+node main.js skyline
 ```
 
-**S** writes skyline.paint.json and skyline.ans in the current directory.
-Start with the same name to resume the editable project. Saving replaces that
-project and its export. Set TAF_ARTIST before launch for a SAUCE author.
-Use at least 80 × 12 cells, preferably 80 × 30 to see all rows at once.
+**S** saves the editable stack in `skyline.paint.json` and the visible composite in `skyline.ans`. Run the same command to reopen it. Set `TAF_ARTIST` for the SAUCE author. Use 40 × 12 cells or larger. The canvas scrolls to follow the cursor. An 80 × 30 terminal fits every row, 110 × 28 adds a sidebar, and 120 × 30 keeps the full canvas visible while editing layers.
+
+## Layers
+
+Press **A** to open Layers. Try **N** to make a transparent layer, **R** to name it, then Enter to accept and Enter again to draw. Use **J** to inspect it alone against a checkerboard. **W** previews the committed composite without the cursor, tool previews, solo view or selection. Press Esc to return.
+
+| In Layers | Action |
+| --- | --- |
+| Up / Down or 1–8 | Select by position. The top layer draws last |
+| N / D / R | New layer, duplicate, rename |
+| H / K | Toggle visibility or protect cells from edits |
+| B or Left / Right | Cycle Normal, Screen, Multiply and Add |
+| – / + | Change opacity by ten percentage points |
+| < / > | Lower or raise the layer in the stack |
+| Shift + arrows or Move buttons | Shift artwork by a cell. Edges are clipped. Undo restores them |
+| J | Toggle solo and return to drawing |
+| X / F | Delete the active layer or flatten the visible stack. Confirm with Y |
+| U / Y | Undo or redo |
+| Enter / Esc | Return to the canvas |
+
+While drawing, use < and > to **select** layers, backslash to cycle blend, and minus or plus to change opacity. On the sidebar, click a layer name to select it, + or - to change visibility, or the dot or L to change its lock. A lock protects the artwork and prevents deletion or flattening. Unlock before painting. Hidden layers also reject drawing. Flatten discards hidden layers after confirmation. Undo is available until you exit.
+
+TAF blends the visible ink and background colors in RGB, bottom to top. At 50% opacity and above the upper glyph wins. Below that, it tints the glyph underneath. An erased cell is transparent. A typed space paints the background. The final composite uses 16 foreground and eight background colors, matching the ANSI export. Some opacity steps can look identical in this palette. Solo shows the raw active cells. The eyedropper samples the composite.
+
+## Drawing
 
 | Keys | Action |
 | --- | --- |
-| Arrows, Space or Enter | Move, then apply the tool |
-| B E F I | Brush, erase, flood fill, pick cell |
-| L R | Line or rectangle. Mark two endpoints |
-| T | Type printable ASCII. Escape returns to brush |
-| [ ] | Previous or next glyph |
-| , . and / | Cycle ink and background |
-| U Y | Undo and redo up to 100 changes |
-| S P Q | Save locally, submit when connected, exit |
+| K / ? | Open the tool picker |
+| Arrows, Home / End, PgUp / PgDn | Move, jump to a row edge or page vertically |
+| Space / Enter | Apply the current tool |
+| Shift + arrows | Draw or erase as you move on supported keyboards |
+| B / E / F / I | Brush, erase, flood fill, pick a cell |
+| L / R / D / O | Line, box, solid box, ellipse. Set two endpoints or drag |
+| C / V | Copy a rectangle from the active layer, then stamp copies. V reuses the clipboard |
+| M | Mirror brush and eraser across the center of the canvas |
+| T | Type printable ASCII. Backspace erases, Enter starts a line, Esc returns to brush |
+| G | Pick from 36 glyphs and both palettes |
+| [ / ] | Previous or next glyph |
+| Comma / period | Previous or next ink |
+| / | Cycle the background |
+| U / Y | Undo and redo up to 100 changes |
+| S / P / Q | Save locally, post when connected, exit |
 
-Click tools, glyphs, ink swatches and cells on SGR mouse terminals.
-Shift-click selects background where the terminal forwards Shift.
-Use / if Shift selects terminal text. Drag drawing is not supported.
-The standalone keyboard path also works without mouse reporting.
+Drag on capable clients. A complete stroke takes one undo. Press Esc during a drag to cancel. Two clicks or two Space presses set corners without dragging. Paste skips transparent cells and clips to the canvas. Click an ink swatch to select it or Shift-click for a background where supported. All controls have a keyboard path.
+
+## Projects and ANSI import
+
+Legacy flat project arrays open as one layer. Saving writes a **version 2** JSON project with up to eight named layers, their settings and the active index. Older Paint builds cannot reopen v2. Make a copy first if you need the original file. Undo history and clipboard contents stay in memory.
+
+```sh
+node main.js --import existing.ans newname
+```
+
+Import creates a new unsaved project. Use a fresh name. Paint refuses to overwrite the source or an occupied destination on the first save. Input is limited to 64 KiB of 80-column art up to 25 rows, printable ASCII, supported CP437 glyphs, common ANSI colors and cursor controls. Unsupported styles, control strings and excess drawing work are rejected. Export generates fresh SAUCE metadata. The project limit is 1 MiB.
+
+Subsequent saves replace the project and its ANSI export. Paint stages both writes before replacing an existing project. If replacing the ANSI file fails after the project was updated, fix the destination and press S again. Avoid editing the same existing project in two sessions.
+
+## Terminal options
+
+Startup is passive. Use `--detect` to negotiate once, `--ansi` for keyboard-only CP437, `--keyboard-only` to suppress pointer input, or `--plain` for a text reader with Ctrl+L to repeat. Detection is incompatible with forced ANSI or plain output. `--bytes-per-second=2400` sets a link estimate for adaptive motion updates. `--reduced-motion` sets the caller preference. Paint has no animation loop. `--client-report` logs redacted diagnostics on stderr after terminal cleanup. A literal `--` ends option parsing.
+
+## Offline browser edition
+
+Open the generated HTML file locally. It starts with an editable six-layer lighthouse. Try hiding **Light beam** or changing its blend. **New** starts blank. **Open** reads a Paint project or supported ANSI file. **Save project** requests a JSON download and **Export ANSI** downloads the flattened art. The browser cannot confirm that you kept a download, so check the file before dismissing a discard warning. The page has no upload service. On narrow portrait screens tap the overview to center the editing area. Select Text, then Keys for the software keyboard.
+
+To build, use an adjacent TAF checkout at the commit in `vendor/TAF-REVISION` with its development dependencies installed. The optional browser check uses an external Playwright installation and Chromium. Set `TAF_CHROMIUM` to a browser executable if needed.
+
+```sh
+npm ci --prefix ../TAF --ignore-scripts
+npm run build:web -- ../TAF
+node web/check.mjs /path/to/playwright-project
+```
+
+The build outputs `dist/TAF-Paint-1.6.html` with TAF's page host, cell painter and browser shims bundled inside.
 
 ## Post from standalone Paint
 
@@ -53,7 +105,7 @@ The standalone keyboard path also works without mouse reporting.
 On a clean development checkout of Nightline's feature/nightline-application-catalog
 branch, run `node install.js ../Nightline` once and review the diff. Skip this
 if the gallery already has the integration. The installer copies the editor,
-CP437 encoder and adapter and adds P to the gallery menu. No server is started.
+composition modules, CP437 encoder and adapter and adds P to the gallery menu. No server is started.
 
 Open ANSI Gallery, press P to create artwork, then P in Paint to submit.
 The adapter selects the first readable, uploadable gallery area and checks access
@@ -61,28 +113,10 @@ again at submission. It uses the signed-in handle and Nightline's upload checks,
 moderation and staff notifications. The embedded session uses Nightline's keyboard
 reader. Drafts inside the board are in memory only. Closing the connection loses them.
 
+Gallery posts contain only flattened ANSI. Posting a layered draft leaves the discard warning active.
+
 ## Development
 
-Run `npm test`. Tests use the TAF runtime with memory transport and simulated
-Nightline services. vendor contains the MIT-licensed runtime subset from
-lowtolerance/TAF at 3cbf466cb34d9e9bc79f9027041fffd4583a2c37 with two
-package self-imports in measure.js resolved locally. The editor exports paint(ui)
-for runApp. Hosts can provide canvas, save(cells), publish(cells,title) and read.
+Run `npm test`. The tests exercise memory and byte transports, the CLI, simulated gallery services, file recovery, drawing and compositing. The MIT-licensed subset in `vendor` is pinned by `vendor/TAF-REVISION`. Its package map resolves TAF's own imports. The optional web build runs the same Paint application with TAF's Web host.
 
-
-## TAF 1.6 client support
-
-Use `npm start -- --detect` at an interactive terminal to negotiate capabilities once.
-Startup stays passive by default. Choose `--ansi` instead for keyboard-only CP437
-or add `--keyboard-only` to disable pointer input. Add `--client-report` for a
-redacted JSON report on stderr after exit. Use a literal `--` before filenames
-matching options. Audio, file access and network permissions remain independent.
-The vendored runtime source is pinned in `vendor/TAF-REVISION`. Embedded hosts
-own their connection and should supply the scoped TAF app view directly.
-
-Pass `--bytes-per-second=2400` for adaptive drawing based on an estimated
-link speed. File transfers keep their own limits. Use `--reduced-motion`
-to set the caller's motion preference. Both work with passive `--ansi`
-and with opt-in `--detect`.
-
-With negotiated drag support, hold the left button to paint or erase a continuous stroke. Undo restores the whole stroke. Clicks and keyboard drawing remain available.
+Embed `paint(ui)` through `runApp`. Hosts may provide `canvas`, `name`, `dirty`, `save(flatCells, project)`, `publish(flatCells, title)`, a keyboard `read` adapter and a semantic `describe` callback. The first save argument keeps the original flat format. Store the second argument to preserve layers. The caller owns the session and all permissions.

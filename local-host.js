@@ -4,13 +4,21 @@ import {makeCaps} from './vendor/src/term/caps.js'
 import {openLocalSession,clientDiagnostics} from './vendor/src/term/client.js'
 import {stdioTransport} from './vendor/src/transport/stdio.js'
 import {Disconnected} from './vendor/src/session/index.js'
+import {presentation} from './vendor/src/session/presentation.js'
 import {runApp} from './vendor/src/runtime/index.js'
 
 export function options(argv) {
   const args=[],flags=new Set()
-  let literal=false,linkBytesPerSecond
-  for(const arg of argv){
+  let literal=false,importPath,linkBytesPerSecond
+  for(let i=0;i<argv.length;i++){
+    const arg=argv[i]
     if(!literal && arg==='--'){literal=true;continue}
+    if(!literal && arg==='--import'){
+      if(importPath!==undefined)throw Error('Choose one file to import')
+      importPath=argv[++i]
+      if(!importPath||importPath.startsWith('--'))throw Error('Expected a file path after --import')
+      continue
+    }
     if(!literal && (arg==='--bytes-per-second'||arg.startsWith('--bytes-per-second='))){
       const raw=arg.slice('--bytes-per-second='.length)
       if(linkBytesPerSecond!==undefined||!/^\d+$/.test(raw)||!Number.isSafeInteger(+raw)||+raw<1)
@@ -18,22 +26,24 @@ export function options(argv) {
       linkBytesPerSecond=+raw
       continue
     }
-    if(!literal && ['--reduced-motion','--ansi','--detect','--keyboard-only','--client-report'].includes(arg)) flags.add(arg)
+    if(!literal && ['--reduced-motion','--ansi','--plain','--detect','--keyboard-only','--client-report'].includes(arg)) flags.add(arg)
     else args.push(arg)
   }
   if(flags.has('--ansi') && flags.has('--detect')) throw Error('Choose --ansi or --detect')
-  return {args,linkBytesPerSecond,reducedMotion:flags.has('--reduced-motion'),ansi:flags.has('--ansi'),detect:flags.has('--detect'),
+  if(flags.has('--plain') && flags.has('--detect')) throw Error('Choose --plain or --detect')
+  return {args,importPath,linkBytesPerSecond,reducedMotion:flags.has('--reduced-motion'),plain:flags.has('--plain'),ansi:flags.has('--ansi'),detect:flags.has('--detect'),
     keys:flags.has('--keyboard-only'),report:flags.has('--client-report')}
 }
 
 export async function launch(app,services,settings,{interrupt=true,input,output,log=console.error}={}){
-  const {ansi,detect,keys,report}=settings
-  const wire=stdioTransport({interrupt,input,output,caps:ansi?makeCaps('ansi'):undefined})
+  const {ansi,detect,keys,report,plain=false}=settings
+  const wire=stdioTransport({interrupt,input,output,alternateScreen:!plain,caps:ansi?makeCaps('ansi'):plain?makeCaps('modern'):undefined})
   wire.reducedMotion=settings.reducedMotion===true
   let session
   try{
-    session=await openLocalSession(wire,{detect,linkBytesPerSecond:settings.linkBytesPerSecond,mouse:keys||ansi?'none':undefined,diagnostics:report})
-    return await runApp(session,app,services)
+    session=await openLocalSession(wire,{detect,plain,linkBytesPerSecond:settings.linkBytesPerSecond,mouse:keys||ansi?'none':undefined,diagnostics:report})
+    const describe=plain?presentation.get(session).onSemantics:undefined
+    return await runApp(session,app,plain?{...services,describe}:services)
   }catch(error){
     if(!(error instanceof Disconnected))throw error
   }finally{
