@@ -1,6 +1,6 @@
 # TAF-Paint
 
-Edit layered, 80 × 25 CP437 art in a terminal, in an offline browser page or inside Nightline. The terminal app includes the runtime from the [TAF 1.6 integration candidate](https://github.com/lowtolerance/TAF/pull/76). Use Node 24 or 26. No npm install is needed to draw or run the unit tests.
+Edit layered, 80 × 25 CP437 art in a terminal, in an offline browser page or inside Nightline. The terminal app includes the runtime from the [TAF 1.6 R1 candidate](https://github.com/lowtolerance/TAF/commit/688c2c0bd3359e7cdb67fa08dcd0c71498060a99). Use Node 24 or 26. No npm install is needed to draw or run the unit tests.
 
 ```sh
 node main.js skyline
