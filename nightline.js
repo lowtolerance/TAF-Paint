@@ -11,11 +11,11 @@ export function galleryServices(session,ctx,canReadArea,canUploadArea){
   const areaId=area.id
   return {
     read:reader=>session.key(reader),
-    async publish(cells,title){
+    async publish(cells,title,size){
       const user=session.user
       const current=ctx.files.area(areaId)
       if(!user||user.id!==userId||!eligible(current))throw Error('Upload denied')
-      const bytes=ansi(cells,title,user.handle)
+      const bytes=ansi(cells,title,user.handle,size)
       const name='PA'+randomBytes(3).toString('hex').toUpperCase()+'.ANS'
       const tmp=ctx.transfers.tempPath()
       writeFileSync(tmp,bytes,{flag:'wx'})

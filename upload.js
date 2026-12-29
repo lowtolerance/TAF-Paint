@@ -7,9 +7,9 @@ export function uploadLink(link,artist='',send=fetch){
   if(!/^https:\/\/nightlinebbs\.com\/ul\/[A-Za-z0-9_-]{24}$/.test(link))
     throw Error('Expected a Nightline HTTPS upload link for the ANSI Art area')
   let used=false
-  return async (cells,title)=>{
+  return async (cells,title,size)=>{
     if(used)throw Error('Link already used')
-    const body=ansi(cells,title,artist)
+    const body=ansi(cells,title,artist,size)
     const name='PA'+randomBytes(3).toString('hex').toUpperCase()+'.ANS'
     used=true
     const response=await send(link,{method:'POST',body,redirect:'error',

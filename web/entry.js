@@ -2,7 +2,8 @@ import {paintCells,encodeFrame} from 'taf-painter'
 import {mount} from '@lowtolerance/taf/web'
 import {presentation} from 'taf-page-presentation'
 import {Buffer as PageBuffer} from 'taf-page-buffer'
-import {Canvas,ansi,W,H} from '../art.js'
+import {Canvas,ansi} from '../art.js'
+import {workspace} from '../view.js'
 import {paint} from '../paint.js'
 import {importAnsi,maxImportBytes} from '../import-art.js'
 import {sample} from './sample.js'
@@ -18,12 +19,16 @@ class ArtBytes extends PageBuffer {
 }
 
 const el=id=>document.getElementById(id)
-let app,canvas,name,saved,next
+let app,canvas,name,saved,next,grid
 const unsaved=()=>!!app&&canvas.layers!==saved
 const map=el('map'),context=map.getContext('2d',{alpha:false})
 let location
 function overview(cells,view){
   if(!map.clientWidth)return
+  const {width:W,height:H}=canvas
+  if(map.width!==W*10)map.width=W*10
+  if(map.height!==H*20)map.height=H*20
+  map.style.aspectRatio=W+'/'+(2*H)
   const frame=encodeFrame({cols:W,rows:H,cursor:{visible:false},ch:cells.map(v=>v[2]),
     fg:cells.map(v=>parseInt(v[0],16)),bg:cells.map(v=>+v[1]),at:new Uint8Array(W*H)})
   paintCells(context,frame)
@@ -34,8 +39,8 @@ function overview(cells,view){
 map.onclick=event=>{
   if(!app)return
   const rect=map.getBoundingClientRect()
-  location={x:Math.floor(W*(event.clientX-rect.left)/rect.width),
-    y:Math.floor(H*(event.clientY-rect.top)/rect.height)}
+  location={x:Math.floor(canvas.width*(event.clientX-rect.left)/rect.width),
+    y:Math.floor(canvas.height*(event.clientY-rect.top)/rect.height)}
   app.focus()
   document.querySelector('[data-taf=screen]').dispatchEvent(new KeyboardEvent('keydown',{key:'F6'}))
 }
@@ -73,9 +78,10 @@ function open(project,title,dirty=false){
   const services={canvas,save,name,dirty,downloadOnly:true,describe:items=>reader?.(items),overview,
     locate(){const point=location;location=null;return point}}
   app=mount(ui=>{
+    grid=ui.screen
     reader=presentation.get(ui).onSemantics
     return paint(ui)
-  },{root:document.body,id:'taf-paint',minCols:40,minRows:12,cellWidth:10,services,
+  },{root:document.body,id:'taf-paint',minCols:32,minRows:12,cellWidth:10,services,
     onExit:()=>ended('Paint closed.'),onError:()=>ended('Paint stopped. Open a project or start again.')})
 }
 function replace(project,title,dirty){
@@ -97,7 +103,7 @@ el('file').onchange=async event=>{
   try{
     const isAnsi=/\.ans$/i.test(file.name)
     if(!isAnsi&&!/\.json$/i.test(file.name))throw Error('Choose a Paint project or ANSI file')
-    if(file.size>(isAnsi?maxImportBytes:1048576))throw Error('File too large')
+    if(file.size>(isAnsi?maxImportBytes:3145728))throw Error('File too large')
     const data=isAnsi?importAnsi(new ArtBytes(await file.arrayBuffer())):JSON.parse(await file.text())
     const title=file.name.replace(/(\.paint)?\.(json|ans)$/i,'').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,35)
     replace(new Canvas().load(data),title||'untitled',isAnsi)
@@ -107,8 +113,18 @@ el('file').onchange=async event=>{
   }
 }
 el('sample').onclick=()=>replace(sample(),'beacon')
-el('new').onclick=el('restart').onclick=()=>replace(new Canvas(),'untitled')
-el('export').onclick=()=>{download(ansi(canvas.flatten(),name),'.ans');app.focus()}
+el('new').onclick=el('restart').onclick=() => {
+  const {width,height}=workspace(grid)
+  const answer=window.prompt('New canvas in cells (width x height). Use 80x25 for classic ANSI.',width+'x'+height)
+  if(answer===null)return
+  const match=/^(\d{1,3})\s*x\s*(\d{1,3})$/i.exec(answer.trim())
+  if(!match||+match[1]<1||+match[1]>300||+match[2]<1||+match[2]>120){
+    el('message').textContent='Choose 1–300 columns and 1–120 rows.'
+    return
+  }
+  replace(new Canvas(+match[1],+match[2]),'untitled')
+}
+el('export').onclick=()=>{download(ansi(canvas.flatten(),name,'',canvas),'.ans');app.focus()}
 // Invoke the same command as the in-app Save button, preserving dirty history.
 el('save').onclick=()=>{
   const target=document.querySelector('[data-taf=screen]')

@@ -1,6 +1,6 @@
-import {Canvas,W,H,glyphs,shapeTools} from './art.js'
+import {Canvas,glyphs,shapeTools} from './art.js'
 import {blends} from './layers.js'
-import {draw,tools} from './view.js'
+import {draw,tools,workspace} from './view.js'
 
 const clamp=(n,max)=>Math.max(0,Math.min(n,max))
 const step=(items,current,delta=1)=>items[(items.indexOf(current)+delta+items.length)%items.length]
@@ -65,11 +65,11 @@ export class Editor {
     if(k.name==='backspace')this.field=this.field.slice(0,-1)
     if(printable(ch))this.field=(this.field+ch).slice(0,rename?18:35)
     if(k.name==='paste')this.field=(this.field+k.text.slice(0,8192).replace(/[^ -~]/g,'')).slice(0,rename?18:35)
-    if(k.name!=='enter'||!this.field.trim())return
+    if(k.name!=='enter'||!this.field.trim()))return
     this.mode=rename?'layers':''
     if(rename){this.layer('rename',this.field.trim());return}
     try{
-      this.note=await this.services.publish(this.c.flatten(),this.field.trim())
+      this.note=await this.services.publish(this.c.flatten(),this.field.trim(),{width:this.c.width,height:this.c.height})
       const {layers,layer}=this.c
       if(!this.services.save&&layers.length===1&&layer.visible&&layer.opacity===100&&layer.blend==='normal')
         this.saved=layers
@@ -82,14 +82,14 @@ export class Editor {
     if(dx||dy){
       const stroke=k.shift&&['brush','erase'].includes(c.tool)&&this.mode===''&&this.canApply()
       if(stroke)c.beginStroke()
-      c.x=clamp(c.x+dx,W-1)
-      c.y=clamp(c.y+dy,H-1)
+      c.x=clamp(c.x+dx,c.width-1)
+      c.y=clamp(c.y+dy,c.height-1)
       if(stroke){c.extendStroke();c.endStroke()}
       return true
     }
-    if(k.name==='home'||k.name==='end'){c.x=k.name==='home'?0:W-1;return true}
+    if(k.name==='home'||k.name==='end'){c.x=k.name==='home'?0:c.width-1;return true}
     if(k.name==='pageup'||k.name==='pagedown'){
-      c.y=clamp(c.y+(k.name==='pageup'?-1:1)*view.height,H-1)
+      c.y=clamp(c.y+(k.name==='pageup'?-1:1)*view.height,c.height-1)
       return true
     }
     return false
@@ -107,9 +107,9 @@ export class Editor {
       this.textEnd=false
       const point=this.services.locate()
       if(point&&(!this.mode||this.mode==='preview')){
-        c.x=clamp(point.x,W-1);c.y=clamp(point.y,H-1)
-        this.left=clamp(c.x-Math.floor(view.width/2),W-view.width)
-        this.top=clamp(c.y-Math.floor(view.height/2),H-view.height)
+        c.x=clamp(point.x,c.width-1);c.y=clamp(point.y,c.height-1)
+        this.left=clamp(c.x-Math.floor(view.width/2),c.width-view.width)
+        this.top=clamp(c.y-Math.floor(view.height/2),c.height-view.height)
       }
       return
     }
@@ -162,7 +162,7 @@ export class Editor {
     if(c.tool==='text'&&!button){
       if(!this.canApply())return
       if(printable(ch)||k.name==='paste')this.writeText(k.name==='paste'?k.text:ch)
-      if(k.name==='enter'){c.x=0;c.y=clamp(c.y+1,H-1);this.textEnd=false}
+      if(k.name==='enter'){c.x=0;c.y=clamp(c.y+1,c.height-1);this.textEnd=false}
       if(k.name==='backspace'&&(this.textEnd||c.x>0)){
         if(!this.textEnd)c.x--
         this.textEnd=false
@@ -193,18 +193,18 @@ export class Editor {
     const c=this.c,next=c.cells.slice()
     for(const ch of raw.slice(0,8192).replace(/\r\n?/g,'\n')){
       if(ch==='\n'){
-        if(c.y===H-1)break
+        if(c.y===c.height-1)break
         c.y++;c.x=0;this.textEnd=false
         continue
       }
       if(!printable(ch))continue
       if(this.textEnd){
-        if(c.y===H-1)break
+        if(c.y===c.height-1)break
         c.x=0;c.y++;this.textEnd=false
       }
       c.char=ch
       next[c.pos]=c.ink
-      if(c.x===W-1)this.textEnd=true
+      if(c.x===c.width-1)this.textEnd=true
       else c.x++
     }
     c.commit(next)
@@ -224,7 +224,7 @@ export class Editor {
       if(this.mode&&this.mode!=='preview')return
       this.finish()
       this.textEnd=false
-      const axis=e.shift?'x':'y',size=e.shift?W:H
+      const axis=e.shift?'x':'y',size=e.shift?c.width:c.height
       c[axis]=clamp(c[axis]+3*e.deltaRows,size-1)
       return
     }
@@ -291,7 +291,9 @@ export async function paint(ui){
   const {read}=ui.services, caps=ui.capabilities, screen=ui.screen
   const drag=caps?.drag===true
   const pointer=read||caps?.pointer===false?null:ui.openPointer?.({drag})
-  const editor=new Editor(services,pointer?(drag?'drag':'click'):'keyboard')
+  const {width,height}=workspace(screen)
+  const initial=services.canvas??new Canvas(width,height)
+  const editor=new Editor({...services,canvas:initial},pointer?(drag?'drag':'click'):'keyboard')
   let revision=0,last,view,painted=0,moving=false
   try{
     for(;;){
@@ -328,7 +330,7 @@ export async function paint(ui){
 // a project path, a screen dump or an upload link to the live region.
 export function describe(editor,view){
   const {c,mode}=editor
-  if(view.small)return [{role:'status',label:mode==='quit'?'Q again discards work':'Resize to 40 by 12 or Q to exit'}]
+  if(view.small)return [{role:'status',label:mode==='quit'?'Q again discards work':'Resize to 32 by 12 or Q to exit'}]
   const layer=c.layer
   const current=view.current
   const help={

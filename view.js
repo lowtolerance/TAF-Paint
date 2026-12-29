@@ -1,4 +1,4 @@
-import {W,H,glyphs} from './cells.js'
+import {glyphs} from './cells.js'
 
 export const tools=Object.freeze({b:'brush',e:'erase',f:'fill',i:'pick',t:'text',l:'line',
   r:'rect',d:'solid',o:'ellipse',c:'copy',v:'paste'})
@@ -35,22 +35,33 @@ function theme(caps){
 
 // The same geometry paints controls and resolves hits. A modal replaces
 // the entire hit map, even where the document still shows around it.
+// Reserve chrome before sizing a new document. Subsequent resizes only
+// change the viewport. A project can be larger or smaller than the screen.
+export function workspace({cols,rows}){
+  const dock=cols>=110&&rows>=28?(cols>=120?40:30):0
+  return {width:Math.max(1,Math.min(300,cols-dock)),
+    height:Math.max(1,Math.min(120,rows-5)),dock}
+}
+
 export function draw(s,e,caps){
   const {cols,rows}=s,{c,mode,services}=e,p=theme(caps)
-  const preview=mode==='preview',small=cols<40||rows<12
-  const dock=!preview&&cols>=110&&rows>=28
-  const width=Math.min(cols,W),height=Math.min(H,Math.max(1,rows-(preview?0:5)))
-  const total=width+(dock?(cols>=120?40:30):0)
-  const x=Math.floor((cols-total)/2),y=Math.floor((rows-height-(preview?0:5))/2)
-  const cy=y+(preview?0:3)
+  const {width:W,height:H}=c
+  const preview=mode==='preview',small=cols<32||rows<12
+  const dock=preview?0:workspace(s).dock
+  const width=Math.min(cols-dock,W),height=Math.min(H,Math.max(1,rows-(preview?0:5)))
+  const total=cols, area=cols-dock
+  const x=0,y=0
+  const origin=Math.floor((area-width)/2)
+  const offset=Math.floor((rows-height-(preview?0:5))/2)
+  const cy=offset+y+(preview?0:3)
   e.left=follow(e.left,c.x,width,W);e.top=follow(e.top,c.y,height,H)
   const {left,top}=e,hits=[]
   const layout=[cols,rows,left,top,mode,c.layers.length,c.active].join('/')
   const view={layout,left,top,width,height,small,hit(col,row){
     const h=hits.find(b=>row===b.row&&col>=b.col&&col<b.end)
     if(h)return h.target
-    if(!mode&&col>=x&&col<x+width&&row>=cy&&row<cy+height)
-      return {x:col-x+left,y:row-cy+top}
+    if(!mode&&col>=origin&&col<origin+width&&row>=cy&&row<cy+height)
+      return {x:col-origin+left,y:row-cy+top}
   }}
   const put=(col,row,text,style=p.panel)=>s.put(col,row,text,style)
   function button(col,row,text,target,style=p.bar){
@@ -84,7 +95,7 @@ export function draw(s,e,caps){
   }
   s.clear(p.base);s.hideCursor()
   if(small){
-    put(0,0,mode==='quit'?'Q again discards work':'Q exit / 40x12',p.warning)
+    put(0,0,mode==='quit'?'Q again discards work':'Q exit / 32x12',p.warning)
     return view
   }
   const active=preview?c.cells:c.preview()
@@ -97,24 +108,24 @@ export function draw(s,e,caps){
     const u=left+i,v=top+j,cell=raster[v*W+u]
     if(selection&&!preview&&u>=Math.min(c.x,c.anchor[0])&&u<=Math.max(c.x,c.anchor[0])&&
       v>=Math.min(c.y,c.anchor[1])&&v<=Math.max(c.y,c.anchor[1])){
-      s.set(x+i,cy+j,cell?.[2]??' ',0,6)
-    }else if(cell===null)s.set(x+i,cy+j,(u+v)%2?'░':' ',8,0)
-    else s.set(x+i,cy+j,cell[2],parseInt(cell[0],16),+cell[1])
+      s.set(origin+i,cy+j,cell?.[2]??' ',0,6)
+    }else if(cell===null)s.set(origin+i,cy+j,(u+v)%2?'░':' ',8,0)
+    else s.set(origin+i,cy+j,cell[2],parseInt(cell[0],16),+cell[1])
   }
   if(preview)return view
-  const full=width>=80
-  const foot=cy+height
+  const full=area>=80
+  const foot=rows-2
   s.fill(x,y,total,3,' ',p.panel)
   s.fill(x,foot,total,1,' ',p.panel)
   s.fill(x,foot+1,total,1,' ',p.bar)
-  put(x,y,' TAF PAINT ',p.on)
+  put(x,y,cols<40?' PAINT ':' TAF PAINT ',p.on)
   let right=x+total
   function action(text,key,style=p.bar){right-=text.length;button(right,y,text,key,style);right--}
   action(full?' Q Exit ':' Q ','q')
   if(services.publish)action(full?' P Post ':' P ','p')
   if(services.save)action(full?' S Save ':' S ','s',p.on)
   action(full?' W Preview ':' W ','w')
-  action(full?' A Layers ':' A Layer ','a')
+  action(full?' A Layers ':cols<40?' A ':' A Layer ','a')
   action(full?' ? Tools ':' ? ','?')
   const name=String(services.name||'untitled').replace(/[^ -~]/g,'?')
   if(right>x+16)put(x+12,y,fit((e.dirty?'* ':'')+name,right-x-12),p.label)
@@ -130,6 +141,11 @@ export function draw(s,e,caps){
     button(x+54,y+2,' M Mirror ','m',c.mirror?p.hot:p.bar)
     button(x+65,y+2,' U Undo ','u',c.undo.length?p.bar:p.label)
     button(x+73,y+2,' Y Redo','y',c.redo.length?p.bar:p.label)
+  }else if(cols<40){
+    let j=0
+    for(const [key,text] of [['k','K Tool'],['g','G Ink'],['u','U Undo'],['y','Y Redo'],['m','M']])
+      j=button(j,1,text,key)+1
+    palette(0,2,'fg',16)
   }else{
     button(x,y+1,' K Tools ','k',p.hot)
     button(x+10,y+1,' G Ink ','g')
@@ -141,18 +157,18 @@ export function draw(s,e,caps){
     button(x+37,y+2,'/'+c.bg+' ','/')
   }
   if(dock){
-    const col=x+82+Math.floor((total-110)/2)
-    s.fill(x+81,cy,total-81,height,' ',p.panel)
-    put(col+1,cy+1,'GLYPHS                  G',p.accent)
-    glyphGrid(col+1,cy+2,2)
-    put(col+1,cy+6,'PAPER',p.label);palette(col+9,cy+6,'bg',8)
-    button(col+1,cy+8,'LAYERS  '+c.layers.length+'/8       A Edit ','a',p.accent)
-    list(col,cy+9,27,8)
-    const ly=cy+height-5
+    const col=area+2+Math.floor((dock-30)/2)
+    s.fill(area+1,3,dock-1,rows-5,' ',p.panel)
+    put(col+1,3+1,'GLYPHS                  G',p.accent)
+    glyphGrid(col+1,3+2,2)
+    put(col+1,3+6,'PAPER',p.label);palette(col+9,3+6,'bg',8)
+    button(col+1,3+8,'LAYERS  '+c.layers.length+'/8       A Edit ','a',p.accent)
+    list(col,3+9,27,8)
+    const ly=rows-2-5
     button(col+1,ly,' '+c.layer.blend.toUpperCase()+'  '+pct(c.layer)+' ','a',p.bar)
     button(col+18,ly,' J Solo ','j',e.solo?p.hot:p.bar)
     put(col+1,ly+2,'INK  '+String(c.fg).padStart(2)+'    PAPER  '+c.bg,p.label)
-    put(col+1,ly+3,'80 x 25    CP437   '+e.input.toUpperCase(),p.label)
+    put(col+1,ly+3,W+' x '+H+' CP437 '+e.input.toUpperCase(),p.label)
   }
   const info=(e.dirty?'* ':'')+c.tool.toUpperCase()+(c.mirror?' M':'')+'  '+(c.x+1)+','+(c.y+1)
   const detail=(e.solo?'SOLO ':'')+(c.active+1)+'/'+c.layers.length+' '+c.layer.name+flags(c.layer)
@@ -160,17 +176,30 @@ export function draw(s,e,caps){
   put(x,foot,fit(' '+status,total),c.canDraw?p.accent:p.warning)
   const guide=e.note||(full?hint(e):c.tool==='text'?'Type ASCII   Esc ends text':c.anchor?'Set endpoint or Esc to cancel':'Space draws   G ink   A layers')
   put(x,foot+1,fit(' '+guide,total-1),e.note?p.hot:p.bar)
-  if(!mode){s.showCursor(x+c.x-left,cy+c.y-top);return view}
+  if(!mode){s.showCursor(origin+c.x-left,cy+c.y-top);return view}
 
   hits.length=0
   const layerMode=mode==='layers',toolsMode=mode==='tools',colors=mode==='palette'
-  const side=layerMode&&total>=120
+  const side=layerMode&&dock===40
   const w=Math.min(cols,side?40:layerMode?52:toolsMode?54:colors?44:50)
-  const h=Math.min(rows,side?height:layerMode?18:toolsMode?14:colors?12:7)
-  const a=side?x+80:Math.floor((cols-w)/2),b=side?cy:Math.floor((rows-h)/2),l=a+2,bottom=b+h-2
+  const h=Math.min(rows,side?rows-5:layerMode?18:toolsMode?14:colors?12:7)
+  const a=side?area:Math.floor((cols-w)/2),b=side?3:Math.floor((rows-h)/2),l=a+2,bottom=b+h-2
   s.box(a,b,w,h,p.edge,{kind:'single'})
   button(a+w-9,b,' Esc x ','escape',p.bar)
-  if(layerMode){
+  if(cols<40&&layerMode){
+    put(l,b,' A LAYERS ',p.on)
+    list(l,b+1,w-4,Math.min(8,h-9))
+    const groups=[
+      [['n','New'],['d','Copy'],['r','Name'],['x','Del']],
+      [['h','Show'],['k','Lock'],['<','Down'],['>','Up']],
+      [['b','Mix'],['-','-'],['+','+'],['j','Solo']],
+      [['f','Flat'],['u','Undo'],['y','Redo']],
+    ]
+    groups.forEach((group,i)=>group.forEach(([key,text],j)=>
+      button(l+j*7,bottom-5+i,fit(key.toUpperCase()+' '+text,6),key)))
+    put(l,bottom-1,fit(e.note||c.layer.blend+' '+pct(c.layer),w-4),p.warning)
+    button(l,bottom,' Enter Done ','enter',p.on)
+  }else if(layerMode){
     put(l,b,' A  LAYERS ',p.on)
     if(side){
       put(l,b+10,'+ visible   - hidden   L locked',p.label)
@@ -204,26 +233,26 @@ export function draw(s,e,caps){
     put(l,b,' K  TOOLS ',p.on)
     const options=[...Object.entries(tools),['m','mirror'],['g','ink'],['a','layers'],['w','preview']]
     for(const [i,[key,name]] of options.entries()){
-      button(l+(i%3)*12,b+2+Math.floor(i/3),fit(' '+label(key,name),11),key,c.tool===name?p.hot:p.bar)
+      button(l+(i%3)*Math.floor((w-4)/3),b+2+Math.floor(i/3),fit(label(key,name),Math.min(11,Math.floor((w-4)/3)-1)),key,c.tool===name?p.hot:p.bar)
     }
-    put(l,b+8,'Arrows move    Shift+arrows draw',p.accent)
+    put(l,b+8,'Arrows move  Shift draws',p.accent)
     put(l,b+9,'Space applies   Esc cancels',p.label)
-    put(l,b+10,'[ ] glyph   , . ink   / background',p.label)
+    if(h>12&&w>=40)put(l,b+10,'[ ] glyph   , . ink   / background',p.label)
   }else if(colors){
     put(l,b,' G  INK ',p.on)
-    glyphGrid(l,b+2,3)
-    put(l,b+6,'FG',p.accent);palette(l+3,b+6,'fg',16)
+    glyphGrid(l,b+2,w<40?2:3)
+    put(l,b+6,'FG',p.accent);palette(w<40?a:l+3,b+6,'fg',16)
     put(l,b+8,'BG',p.accent);palette(l+3,b+8,'bg',8)
     button(l,bottom,' Enter  Done ','enter',p.on)
-    put(l+14,bottom,'Arrows change glyph',p.label)
+    if(w>=40)put(l+14,bottom,'Arrows change glyph',p.label)
   }else{
     const field=mode==='rename'||mode==='publish'
     const prompt={quit:'Discard unsaved work?',delete:'Delete this layer?',flatten:'Flatten and lose hidden layers?',
       rename:'New layer name',publish:'Title for Nightline'}[mode]
-    put(l,b+1,prompt,p.warning)
+    put(l,b+1,fit(prompt,w-4),p.warning)
     if(field){
-      put(l,b+3,fit(e.field,w-4),p.bar)
-      s.showCursor(l+e.field.length,b+3)
+      put(l,b+3,fit(e.field.slice(-(w-5)),w-4),p.bar)
+      s.showCursor(l+Math.min(w-5,e.field.length),b+3)
     }
     button(l,bottom,field?' Enter  Accept ':' Y Yes ',field?'enter':'y',p.on)
     button(l+17,bottom,' Esc Cancel ','escape')

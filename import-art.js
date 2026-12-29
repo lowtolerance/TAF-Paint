@@ -2,13 +2,13 @@ import {parseSauce} from './vendor/src/term/ansi.js'
 import {decodeCP437} from './vendor/src/term/cp437.js'
 import {Painter,VGA} from './vendor/src/term/painter.js'
 import {paint} from './vendor/src/term/mci.js'
-import {W,H,blank,glyphs,validate} from './cells.js'
+import {W,H,blank,glyphs,validate,area} from './cells.js'
 
 export const maxImportBytes=64*1024
 
 // TAF's viewer tolerates sequences that cannot be saved as editable cells.
 // Accept only the lossless subset, before passing any text to the painter.
-function checkInput(text){
+function checkInput(text,W,H){
   const csi=/\x1b\[([0-9;]{0,48})([a-zA-Z])/y
   for(let i=0;i<text.length;i++){
     if(text[i]!=='\x1b'){
@@ -42,15 +42,15 @@ export function importAnsi(bytes){
   if(!(bytes instanceof Uint8Array))throw TypeError('Expected ANSI bytes')
   if(bytes.length>maxImportBytes)throw Error('ANSI import is limited to 64 KiB')
   const {sauce,data}=parseSauce(Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes))
-  if(sauce&&(sauce.dataType!==1||sauce.fileType>1||
-      (sauce.width&&sauce.width!==W)||sauce.height>H))
-    throw Error('Expected 80-column ANSI art up to 25 rows')
+  if(sauce&&(sauce.dataType!==1||sauce.fileType>1))throw Error('Expected ANSI art')
+  const W=sauce?.width||80,H=sauce?.height||25
+  area(W,H)
   const body=!sauce&&data.at(-1)===26?data.subarray(0,-1):data
   if(!body.length)throw Error('Empty ANSI artwork')
   const text=decodeCP437(body)
-  checkInput(text)
+  checkInput(text,W,H)
 
-  // An unbounded art viewer can grow downward. Keep an exact 80x25 target,
+  // An unbounded art viewer can grow downward. Use bounded SAUCE dimensions,
   // reject overflow, and budget repeated clears separately from input size.
   let writes=0
   const cells=Array(W*H).fill(blank)
@@ -64,5 +64,9 @@ export function importAnsi(bytes){
   }
   const p=new Painter(target,{classic:true,base:{fg:VGA[7]}})
   paint(p,text,{mode:'none',ansi:true})
-  return validate(cells)
+  validate(cells,W,H)
+  if(W===80&&H===25)return cells
+  return {version:3,width:W,height:H,active:0,layers:[
+    {name:'Layer 1',cells,visible:true,locked:false,opacity:100,blend:'normal'}
+  ]}
 }

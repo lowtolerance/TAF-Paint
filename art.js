@@ -5,7 +5,7 @@ import {Layers} from './layers.js'
 export {W,H,blank,glyphs,validate} from './cells.js'
 export const shapeTools=Object.freeze(['line','rect','solid','ellipse','copy'])
 
-function inside(x,y){
+function inside(x,y,{width:W,height:H}){
   return Number.isInteger(x)&&x>=0&&x<W&&Number.isInteger(y)&&y>=0&&y<H
 }
 
@@ -20,7 +20,7 @@ function bounds([a,b],x,y){
   return {left:Math.min(a,x),top:Math.min(b,y),right:Math.max(a,x),bottom:Math.max(b,y)}
 }
 
-function shape(next,tool,anchor,x,y,ink){
+function shape(next,tool,anchor,x,y,ink,W){
   const put=(u,v)=>{next[v*W+u]=ink}
   if(tool==='line'||anchor[0]===x||anchor[1]===y)return line(...anchor,x,y,put)
   const {left,top,right,bottom}=bounds(anchor,x,y)
@@ -50,7 +50,7 @@ export class Canvas extends Layers {
   mirror=false; clipboard=null
   #stroke=null
   get ink(){return this.fg.toString(16)+this.bg+this.char}
-  get pos(){return this.y*W+this.x}
+  get pos(){return this.y*this.width+this.x}
   get stroking(){return this.#stroke!==null}
 
   history(back){
@@ -62,14 +62,15 @@ export class Canvas extends Layers {
   beginStroke(){
     this.endStroke()
     const {tool,x,y,mirror}=this
-    if(!this.canDraw||!inside(x,y)||(tool!=='brush'&&tool!=='erase'))return
+    if(!this.canDraw||!inside(x,y,this)||(tool!=='brush'&&tool!=='erase'))return
     this.#stroke={before:this.snapshot(),x,y,mirror,ink:tool==='erase'?null:this.ink}
     this.extendStroke()
   }
   extendStroke(){
+    const {width:W,height:H}=this
     const stroke=this.#stroke
     const {x,y}=this
-    if(!stroke||!this.canDraw||!inside(x,y))return
+    if(!stroke||!this.canDraw||!inside(x,y,this))return
     // Never mutate a snapshot already held by a save, undo or publish.
     let next=this.cells
     const set=i=>{
@@ -96,8 +97,9 @@ export class Canvas extends Layers {
   // The second stamp uses this same raster. A moving endpoint never dirties
   // a document or changes what a save or a gallery submission sees.
   preview(){
+    const {width:W,height:H}=this
     const {x,y,tool,ink,cells,anchor,clipboard}=this
-    if(!this.canDraw||!inside(x,y))return cells
+    if(!this.canDraw||!inside(x,y,this))return cells
     if(tool==='paste'&&clipboard){
       const next=cells.slice()
       const {width,height,cells:source}=clipboard
@@ -110,14 +112,15 @@ export class Canvas extends Layers {
     }
     if(!anchor||tool==='copy'||!shapeTools.includes(tool))return cells
     const next=cells.slice()
-    shape(next,tool,anchor,x,y,ink)
+    shape(next,tool,anchor,x,y,ink,W)
     return next
   }
 
   stamp(){
+    const {width:W,height:H}=this
     this.endStroke()
     const {x,y,pos,tool,ink,cells,anchor}=this
-    if(!inside(x,y)||(!this.canDraw&&tool!=='pick'&&tool!=='copy'))return
+    if(!inside(x,y,this)||(!this.canDraw&&tool!=='pick'&&tool!=='copy'))return
     if(tool==='brush'||tool==='erase'){
       this.beginStroke()
       this.endStroke()
@@ -162,8 +165,8 @@ export class Canvas extends Layers {
 }
 
 // Only generated SGR sequences reach the viewer. Metadata is printable ASCII.
-export function ansi(cells,title,author=''){
-  validate(cells)
+export function ansi(cells,title,author='',{width:W=80,height:H=25}={}){
+  validate(cells,W,H)
   let body=''
   for(let y=0;y<H;y++){
     let prev=''

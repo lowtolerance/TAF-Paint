@@ -7,18 +7,21 @@ import {Canvas,ansi} from './art.js'
 import {paint} from './paint.js'
 const settings=options(process.argv.slice(2))
 
+const size=settings.args[1]
+if(size&&!/^\d{1,3}x\d{1,3}$/.test(size))throw Error('Use NAME WIDTHxHEIGHT')
 const importing=settings.importPath!==undefined
 if(importing&&settings.args.length!==1)throw Error('Use --import FILE.ans NEWNAME')
 const name=settings.args[0]??'untitled'
 if(!/^[a-zA-Z0-9_-]{1,35}$/.test(name))throw Error('Use a short project name without a path')
-const path=name+'.paint.json', output=name+'.ans', canvas=new Canvas()
+const path=name+'.paint.json', output=name+'.ans', canvas=size?new Canvas(...size.split('x').map(Number)):new Canvas()
 let newProject=!existsSync(path)
+if(size&&!newProject)throw Error('Size applies only to a new project')
 if(importing){
   if(!newProject||existsSync(output))throw Error('Choose a new name to protect existing work')
   if(!/\.ans$/i.test(settings.importPath))throw Error('Choose a .ans file to import')
   const {importAnsi,maxImportBytes}=await import('./import-art.js')
   canvas.load(importAnsi(readBounded(settings.importPath,maxImportBytes)))
-}else if(!newProject)canvas.load(JSON.parse(readBounded(path,1024*1024).toString('utf8')))
+}else if(!newProject)canvas.load(JSON.parse(readBounded(path,3*1024*1024).toString('utf8')))
 else if(existsSync(output))throw Error('Choose a new name to protect existing ANSI art')
 
 function readBounded(file,limit){
@@ -65,7 +68,7 @@ function saveNew(files){
 }
 
 function save(cells,project){
-  const bytes=ansi(cells,name,process.env.TAF_ARTIST??'')
+  const bytes=ansi(cells,name,process.env.TAF_ARTIST??'',project)
   const files=[[path,JSON.stringify(project)],[output,bytes]]
   if(newProject){
     saveNew(files)
@@ -89,4 +92,4 @@ function save(cells,project){
   }
 }
 const publish=process.env.NIGHTLINE_UPLOAD_URL?uploadLink(process.env.NIGHTLINE_UPLOAD_URL,process.env.TAF_ARTIST):undefined
-await launch(paint,{canvas,save,publish,name,dirty:importing},settings)
+await launch(paint,{canvas:newProject&&!importing&&!size?undefined:canvas,save,publish,name,dirty:importing},settings)

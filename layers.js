@@ -1,11 +1,10 @@
-import {W,H,blank,validate} from './cells.js'
+import {W,H,blank,validate,area} from './cells.js'
 import {blendWriter} from './vendor/src/ui/blend.js'
 import {nearest16,PALETTE16} from './vendor/src/term/caps.js'
 import {Screen} from './vendor/src/term/screen.js'
 
 export const blends=Object.freeze(['normal','screen','multiply','add'])
 export const maxLayers=8
-const count=W*H
 const validName=s=>typeof s==='string'&&/^[ -~]{1,18}$/.test(s)&&s.trim().length>0
 const validOpacity=n=>Number.isInteger(n)&&n>=0&&n<=100
 const validIndex=(i,layers)=>Number.isInteger(i)&&i>=0&&i<layers.length
@@ -19,14 +18,15 @@ function fields(data,names){
     Object.keys(data).length===names.length&&names.every(k=>Object.hasOwn(data,k))
 }
 
-function readLayer(data){
+function readLayer(data,width,height){
+  const count=area(width,height)
   if(!fields(data,['name','cells','visible','locked','opacity','blend'])||
     !validName(data.name)||typeof data.visible!=='boolean'||typeof data.locked!=='boolean'||
     !validOpacity(data.opacity)||!blends.includes(data.blend)||
     !Array.isArray(data.cells)||data.cells.length!==count)
     throw Error('Invalid layer')
   // null is a hole. A literal space is opaque and carries a background.
-  validate(data.cells.map(c=>c===null?blank:c))
+  validate(data.cells.map(c=>c===null?blank:c),width,height)
   return {...data,cells:data.cells.slice()}
 }
 
@@ -47,7 +47,12 @@ function nearest8(color){
 // Layer records and cell arrays are replaced on edit. Old records can be
 // shared by the history, an in-progress stroke and the saved revision.
 export class Layers {
-  layers=[layer('Layer 1',Array(count).fill(blank))]
+  constructor(width=W,height=H){
+    const count=area(width,height)
+    this.width=width
+    this.height=height
+    this.layers=[layer('Layer 1',Array(count).fill(blank))]
+  }
   active=0
   undo=[]
   redo=[]
@@ -86,19 +91,31 @@ export class Layers {
   }
 
   project(){
-    return {version:2,active:this.active,layers:this.layers.map(l=>({...l,cells:l.cells.slice()}))}
+    const {width,height}=this
+    const header=width===W&&height===H?{version:2}:{version:3,width,height}
+    return {...header,active:this.active,layers:this.layers.map(l=>({...l,cells:l.cells.slice()}))}
   }
   load(data){
-    let next
+    let next,width=W,height=H
     if(Array.isArray(data)){
       next={active:0,layers:[layer('Layer 1',validate(data).slice())]}
     }else{
-      if(!fields(data,['version','active','layers'])||data.version!==2||
+      const sized=data?.version===3
+      if(sized){
+        width=data.width; height=data.height
+        area(width,height)
+      }
+      if(!fields(data,['version','active','layers',...(sized?['width','height']:[])])||(!sized&&data.version!==2)||
         !Array.isArray(data.layers)||data.layers.length>maxLayers||!validIndex(data.active,data.layers))
         throw Error('Invalid Paint project')
-      next={active:data.active,layers:Array.from(data.layers,readLayer)}
+      next={active:data.active,layers:Array.from(data.layers,l=>readLayer(l,width,height))}
     }
     this.cancelStroke?.()
+    this.width=width
+    this.height=height
+    this.#surface=undefined
+    this.x=Math.min(this.x??0,width-1)
+    this.y=Math.min(this.y??0,height-1)
     this.anchor=null
     this.restore(next)
     this.undo=[]
@@ -107,6 +124,7 @@ export class Layers {
   }
 
   flatten(cells=this.cells){
+    const {width:W,height:H}=this,count=W*H
     const visible=this.layers.filter(l=>l.visible&&l.opacity>0)
     const source=l=>l===this.layer?cells:l.cells
     // Ordinary opaque edits need no per-cell color conversion.
@@ -140,6 +158,7 @@ export class Layers {
   }
 
   layerAction(action,value){
+    const {width:W,height:H}=this,count=W*H
     this.endStroke?.()
     const before=this.snapshot()
     const {layer:current,layers,active}=this
