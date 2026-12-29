@@ -1,3 +1,4 @@
+import {tier} from './chrome.js'
 import {glyphs} from './cells.js'
 
 export const tools=Object.freeze({b:'brush',e:'erase',f:'fill',i:'pick',t:'text',l:'line',
@@ -22,14 +23,15 @@ function hint({c,input,solo}){
 
 function theme(caps){
   // Keep all art in indexed colors. Only the surrounding UI uses RGB.
-  const rich=!caps?.plain&&(caps?.color==='truecolor'||caps?.color===256)
-  const [base,panel,bar,ink,muted,mint,gold,edge]=rich?
-    [0x10c101a,0x1161e30,0x1243048,0x1e7edff,0x1abbad4,0x161ebce,0x1ffb577,0x1465570]:
+  const level=tier(caps)
+  const [base,panel,bar,ink,muted,mint,gold,edge]=level===1?
+    [233,234,237,231,250,80,215,67]:level>=2?
+    [0x10c101a,0x1161e30,0x1243048,0x1e7edff,0x1abbad4,level===3?0x190ffed:0x161ebce,0x1ffb577,0x1465570]:
     [0,0,4,15,7,14,11,8]
   return {
     base:{bg:base,fg:ink},panel:{bg:panel,fg:ink},label:{bg:panel,fg:muted},
     accent:{fg:mint,bg:panel},muted:{fg:muted,bg:base},edge:{fg:edge,bg:panel},
-    hot:{bg:gold,fg:0},on:{bg:mint,fg:0},bar:{bg:bar,fg:ink},warning:{bg:panel,fg:gold}
+    hot:level?{bg:gold,fg:0}:{bg:5,fg:15},on:level?{bg:mint,fg:0}:{bg:3,fg:15},bar:{bg:bar,fg:ink},warning:{bg:panel,fg:gold}
   }
 }
 

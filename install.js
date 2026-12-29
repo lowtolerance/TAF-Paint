@@ -21,7 +21,7 @@ edit("if (lower === 'r' && total)",`if (lower === 'p') {
 // Nightline supplies the session and input reader. Include only the editor
 // and its cell composition dependencies. The package map resolves measure.js.
 const files=[
-  'paint.js','view.js','art.js','cells.js','layers.js','nightline.js',
+  'paint.js','chrome.js','view.js','art.js','cells.js','layers.js','nightline.js',
   'vendor/LICENSE','vendor/package.json','vendor/TAF-REVISION',
   ...['blend','theme'].map(name=>'vendor/src/ui/'+name+'.js'),
   ...['caps','registry','palette','cp437','screen','cell','width','measure']
