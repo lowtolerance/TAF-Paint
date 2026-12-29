@@ -22,7 +22,7 @@ function hint({c,input,solo}){
 
 function theme(caps){
   // Keep all art in indexed colors. Only the surrounding UI uses RGB.
-  const rich=caps?.color==='truecolor'||caps?.color===256
+  const rich=!caps?.plain&&(caps?.color==='truecolor'||caps?.color===256)
   const [base,panel,bar,ink,muted,mint,gold,edge]=rich?
     [0x10c101a,0x1161e30,0x1243048,0x1e7edff,0x1abbad4,0x161ebce,0x1ffb577,0x1465570]:
     [0,0,4,15,7,14,11,8]
@@ -84,7 +84,7 @@ export function draw(s,e,caps){
   }
   s.clear(p.base);s.hideCursor()
   if(small){
-    put(0,0,mode==='quit'?'Q again discards work':'Resize to 40x12 or Q to leave',p.warning)
+    put(0,0,mode==='quit'?'Q again discards work':'Q exit / 40x12',p.warning)
     return view
   }
   const active=preview?c.cells:c.preview()
