@@ -65,7 +65,7 @@ export class Editor {
     if(k.name==='backspace')this.field=this.field.slice(0,-1)
     if(printable(ch))this.field=(this.field+ch).slice(0,rename?18:35)
     if(k.name==='paste')this.field=(this.field+k.text.slice(0,8192).replace(/[^ -~]/g,'')).slice(0,rename?18:35)
-    if(k.name!=='enter'||!this.field.trim()))return
+    if(k.name!=='enter'||!this.field.trim())return
     this.mode=rename?'layers':''
     if(rename){this.layer('rename',this.field.trim());return}
     try{

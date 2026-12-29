@@ -1,12 +1,12 @@
 # TAF-Paint
 
-Edit layered, 80 × 25 CP437 art in a terminal, in an offline browser page or inside Nightline. The terminal app includes the runtime from the [TAF 1.6 R1 candidate](https://github.com/lowtolerance/TAF/commit/688c2c0bd3359e7cdb67fa08dcd0c71498060a99). Use Node 24 or 26. No npm install is needed to draw or run the unit tests.
+Edit layered, variable-size CP437 art in a terminal, in an offline browser page or inside Nightline. The terminal app includes the runtime from the [TAF 1.6 R1 candidate](https://github.com/lowtolerance/TAF/commit/688c2c0bd3359e7cdb67fa08dcd0c71498060a99). Use Node 24 or 26. No npm install is needed to draw or run the unit tests.
 
 ```sh
 node main.js skyline
 ```
 
-**S** saves the editable stack in `skyline.paint.json` and the visible composite in `skyline.ans`. Run the same command to reopen it. Set `TAF_ARTIST` for the SAUCE author. Use 40 × 12 cells or larger. The canvas scrolls to follow the cursor. An 80 × 30 terminal fits every row, 110 × 28 adds a sidebar, and 120 × 30 keeps the full canvas visible while editing layers.
+**S** saves the editable stack in `skyline.paint.json` and the visible composite in `skyline.ans`. Run the same command to reopen it. Set `TAF_ARTIST` for the SAUCE author. New documents fit the initial workspace. Use `node main.js skyline 80x25` to request a classic canvas or specify a custom size up to 300 × 120. In the browser use New. The editor needs 32 × 12 cells. Rotation and window resizing change the viewport only. Larger screens add a dock where space permits. Smaller screens follow the cursor. Legacy flat arrays and version 2 projects remain 80 × 25. Version 3 stores dimensions for other sizes.
 
 ## Layers
 
@@ -60,7 +60,7 @@ Legacy flat project arrays open as one layer. Saving writes a **version 2** JSON
 node main.js --import existing.ans newname
 ```
 
-Import creates a new unsaved project. Use a fresh name. Paint refuses to overwrite the source or an occupied destination on the first save. Input is limited to 64 KiB of 80-column art up to 25 rows, printable ASCII, supported CP437 glyphs, common ANSI colors and cursor controls. Unsupported styles, control strings and excess drawing work are rejected. Export generates fresh SAUCE metadata. The project limit is 1 MiB.
+Import creates a new unsaved project. Use a fresh name. Paint refuses to overwrite the source or an occupied destination on the first save. Input is limited to 512 KiB of art with SAUCE dimensions up to 300 × 120 (80 × 25 by default), printable ASCII, supported CP437 glyphs, common ANSI colors and cursor controls. Unsupported styles, control strings and excess drawing work are rejected. Export generates fresh SAUCE metadata. The project limit is 3 MiB.
 
 Subsequent saves replace the project and its ANSI export. Paint stages both writes before replacing an existing project. If replacing the ANSI file fails after the project was updated, fix the destination and press S again. Avoid editing the same existing project in two sessions.
 

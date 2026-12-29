@@ -7,7 +7,7 @@ import {sample} from './web/sample.js'
 import {Canvas} from './art.js'
 
 test('minimum, classic and wide controls stay within the screen and resolve to the painted action',()=>{
-  for(const [cols,rows] of [[40,12],[48,16],[80,25],[110,28],[120,30],[147,44]]){
+  for(const [cols,rows] of [[32,12],[36,14],[40,12],[48,16],[80,25],[110,28],[120,30],[147,44]]){
     const e=new Editor({canvas:sample(),save(){},publish(){}})
     const s=new Screen(cols,rows),put=s.put.bind(s)
     s.put=(x,y,label,...rest)=>{

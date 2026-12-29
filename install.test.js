@@ -81,7 +81,8 @@ test('installed gallery uses the board keyboard and publishes only the flattened
   assert.doesNotMatch(Buffer.concat(wire.take()).toString('latin1'),/\x1b\[\?100[02]h/)
   assert.equal(bytes.subarray(-121,-118).toString(),'Sky')
   assert.equal(bytes.subarray(-86,-80).toString(),'Artist')
-  const cells=importAnsi(bytes)
+  const imported=importAnsi(bytes)
+  const cells=Array.isArray(imported)?imported:imported.layers[0].cells
   assert.equal(cells[0][2],'█')
   assert.equal(cells[1][2],'█')
   assert.equal(cells[2],'70 ')

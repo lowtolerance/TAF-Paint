@@ -4,7 +4,7 @@ import {Painter,VGA} from './vendor/src/term/painter.js'
 import {paint} from './vendor/src/term/mci.js'
 import {W,H,blank,glyphs,validate,area} from './cells.js'
 
-export const maxImportBytes=64*1024
+export const maxImportBytes=512*1024
 
 // TAF's viewer tolerates sequences that cannot be saved as editable cells.
 // Accept only the lossless subset, before passing any text to the painter.
@@ -40,7 +40,7 @@ function checkInput(text,W,H){
 
 export function importAnsi(bytes){
   if(!(bytes instanceof Uint8Array))throw TypeError('Expected ANSI bytes')
-  if(bytes.length>maxImportBytes)throw Error('ANSI import is limited to 64 KiB')
+  if(bytes.length>maxImportBytes)throw Error('ANSI import is limited to 512 KiB')
   const {sauce,data}=parseSauce(Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes))
   if(sauce&&(sauce.dataType!==1||sauce.fileType>1))throw Error('Expected ANSI art')
   const W=sauce?.width||80,H=sauce?.height||25
@@ -58,7 +58,7 @@ export function importAnsi(bytes){
     cols:W,rows:H,
     set(x,y,ch,fg,bg){
       if(y>=H)throw Error('ANSI artwork exceeds 25 rows')
-      if(++writes>32*W*H)throw Error('Too many ANSI drawing operations')
+      if(++writes>Math.min(32*W*H,1200000))throw Error('Too many ANSI drawing operations')
       cells[y*W+x]=VGA.indexOf(fg).toString(16)+VGA.indexOf(bg)+ch
     }
   }

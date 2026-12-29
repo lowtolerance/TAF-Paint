@@ -113,7 +113,11 @@ el('file').onchange=async event=>{
   }
 }
 el('sample').onclick=()=>replace(sample(),'beacon')
-el('new').onclick=el('restart').onclick=() => {
+el('new').onclick=el('restart').onclick=()=>{
+  const {width,height}=workspace(grid)
+  replace(new Canvas(width,height),'untitled')
+}
+el('custom').onclick=() => {
   const {width,height}=workspace(grid)
   const answer=window.prompt('New canvas in cells (width x height). Use 80x25 for classic ANSI.',width+'x'+height)
   if(answer===null)return

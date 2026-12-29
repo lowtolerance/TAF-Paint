@@ -41,10 +41,10 @@ test('unsupported styles, glyphs, escape sequences and oversized artwork fail be
     assert.throws(()=>importAnsi(Buffer.from(invalid)),/25/)
   }
   assert.throws(()=>importAnsi(Buffer.from('\x1b[2J'.repeat(33))),/operations/)
-  assert.throws(()=>importAnsi(Buffer.alloc(maxImportBytes+1)),/64 KiB/)
+  assert.throws(()=>importAnsi(Buffer.alloc(maxImportBytes+1)),/512 KiB/)
   assert.throws(()=>importAnsi(Buffer.alloc(0)),/Empty/)
-  const bad=Buffer.concat([Buffer.from('X'),makeSauce({width:132})])
-  assert.throws(()=>importAnsi(bad),/80-column/)
+  const bad=Buffer.concat([Buffer.from('X'),makeSauce({width:301})])
+  assert.throws(()=>importAnsi(bad),/Invalid size/)
 })
 
 function setup(t){
@@ -193,9 +193,9 @@ test('CLI import refuses occupied destinations, unsafe names and invalid input',
   assert.equal(read('taken.paint.json').toString(),'existing')
   assert.match(run(['--import','art.ans']).stderr.toString(),/NEWNAME/)
   write('oversize.ans',Buffer.alloc(maxImportBytes+1))
-  assert.match(run(['--import','oversize.ans','copy']).stderr.toString(),/64 KiB/)
-  write('huge.paint.json',Buffer.alloc(1024*1024+1))
-  assert.match(run(['huge']).stderr.toString(),/1024 KiB/)
+  assert.match(run(['--import','oversize.ans','copy']).stderr.toString(),/512 KiB/)
+  write('huge.paint.json',Buffer.alloc(3*1024*1024+1))
+  assert.match(run(['huge']).stderr.toString(),/3072 KiB/)
   write('bad.ans','\x1b]52;c;SYNTHETIC\x07')
   const failed=run(['--import','bad.ans','copy'])
   assert.match(failed.stderr.toString(),/Unsupported/)
