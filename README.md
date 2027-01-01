@@ -68,6 +68,10 @@ Subsequent saves replace the project and its ANSI export. Paint stages both writ
 
 Startup is passive. Use `--detect` to negotiate once, `--ansi` for keyboard-only CP437, `--keyboard-only` to suppress pointer input, or `--plain` for a text reader with Ctrl+L to repeat. Detection is incompatible with forced ANSI or plain output. `--bytes-per-second=2400` sets a link estimate for adaptive motion updates. `--reduced-motion` sets the caller preference. Paint has no animation loop. `--client-report` logs redacted diagnostics on stderr after terminal cleanup. A literal `--` ends option parsing.
 
+With `--detect`, a client that supports RBI, such as Relay's experimental build, draws the app from
+instructions. Add `--no-rbi` to stay in text, for example to copy from a Relay build without `VIEW1`.
+Every other terminal gets the same output as before.
+
 ## Offline browser edition
 
 Open the generated HTML file locally. It starts with an editable six-layer lighthouse. Try hiding **Light beam** or changing its blend. **New** starts blank. **Open** reads a Paint project or supported ANSI file. **Save project** requests a JSON download and **Export ANSI** downloads the flattened art. The browser cannot confirm that you kept a download, so check the file before dismissing a discard warning. The page has no upload service. On narrow portrait screens tap the overview to center the editing area. Select Text, then Keys for the software keyboard.
